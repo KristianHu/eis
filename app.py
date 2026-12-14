@@ -54,6 +54,7 @@ def run(city: str,
         hp_share_design: float,
         qdot_heatSpace: float,
         hp_cooling: bool,
+        window_frac: float,
         ):
     cfg = m.Config(city=city, 
                    volume_m3=volume_m3,
@@ -66,6 +67,7 @@ def run(city: str,
                    hp_share_design=hp_share_design,
                    qdot_heatSpace=qdot_heatSpace,
                    hp_cooling = hp_cooling,
+                   window_frac=window_frac,
                    )
     res = m.run_simulation(cfg)
     return res, m.summarize(res, cfg), m.energy_check(res)
@@ -89,6 +91,7 @@ with st.sidebar:
         qdot_heatSpace = st.slider("Spez. Heizlast bezogen auf NGF, W/m2", min_value=10, max_value=60, value=20, step=5)
         Qdot_coolBase_kW = st.slider("Grundlast Kühlen, kW", min_value=0, max_value=50, value=10, step=5)
         Qdot_heatBase_kW = st.slider("Grundlast Heizen, kW", min_value=0, max_value=50, value=10, step=5)
+        window_frac = st.slider("Fensterflächenanteil",min_value=0.0,max_value=1.0,value=0.0,step=0.1)
 
 # --------------------------------------------------------------------------- #
 # Rechnung
@@ -104,6 +107,7 @@ res, kpi, check = run(city,
                       hp_share_design,
                       qdot_heatSpace,
                       hp_cooling,
+                      window_frac,
                       )
 st.subheader("Wärmeversorgung mit Wärmepumpe und Eisspeicher")
 
