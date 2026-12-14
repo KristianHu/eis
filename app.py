@@ -77,7 +77,7 @@ def run(city: str,
 with st.sidebar:
     st.header("Parameter")
     city = st.radio("Wetterdaten", list(m.CITIES), index=0)
-    volume_m3 = st.slider("Volumen Eisspeicher, m³", min_value=500, max_value=3000, value=1000, step=500)
+    volume_m3 = st.slider("Volumen Eisspeicher, m³", min_value=500, max_value=3000, value=1500, step=500)
     # reg_on_cool_season = st.checkbox("Regeneration aktiv in Kühlperiode", value=True)
     # reg_on_heat_season = st.checkbox("Regeneration aktiv in Heizperiode", value=True)
     reg_on = st.checkbox("Regeneration aktiv", value = True)
