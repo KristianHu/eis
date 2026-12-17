@@ -36,6 +36,17 @@ class Config:
     nb_floors: int = 2                    # Anzahl der Geschosse
     c_building: float = 2                 # Volumetrische Wärmespeicherkapazität, Wh/(m3K)
     qdot_inner_gains: float = 10          # Spez. innere Lasten (Personen+Beleuchtung+Geräte)  bezogen auf NGF, W/m2
+    # Solare Lasten über die Fenster (quadratischer Grundriss, Fassaden genau nach N/O/S/W)
+    solar_gains: bool = True              # solare Lasten im Gebäudemodell berücksichtigen
+    building_width_m: float = 74.0        # Kantenlänge des quadratischen Grundrisses, m (Höhe = nb_floors * h_floor)
+    window_frac: float = 0.50             # Fensterflächenanteil je Fassade, -
+    g_glass: float = 0.55                 # Gesamtenergiedurchlassgrad der Verglasung (ohne Sonnenschutz), -
+    shading_G_w_m2: float = 200.0         # Sonnenschutz fährt, wenn Strahlung auf die Fassade diesen Wert übersteigt, W/m2
+    F_c_shaded: float = 0.30              # Abminderungsfaktor bei geschlossenem Sonnenschutz, -
+    albedo: float = 0.20                  # Bodenreflexion, -
+    latitude_deg: float = 50.9            # Standort (Köln/Erftstadt), °N
+    longitude_deg: float = 7.0            # °E
+    weather_utc_offset_h: float = 0.0     # Zeitzone der Wetterdatei (Station_KOLN: UTC, aus ExtHorRad bestimmt)
     
     # --- Heizung -----------------------------------------------------------
     t_room_heat: float = 21               # Raumtemperatur Soll bei Beheizung
@@ -104,9 +115,9 @@ class Config:
     dT_reg_min: float = 2.0               # Mindest-ΔT Luft/Sole, K
     t_pass_max: float = 14.0              # obere Speichertemperatur (SOC = 100 %), °C
     t_pass_sole_max: float = 14.0         # passive Kühlung: max. Soletemperatur zum Kühlsystem, °C
-    reg_on: bool = 1                    # regeneration aktiv
-    # reg_on_cool_season: bool = 1      # regeneration in free cooling season 
-    # reg_on_heat_season: bool = 1      # regeneration in heating season
+    # reg_on: bool = 1                    # regeneration aktiv
+    reg_on_cool_season: bool = 1      # regeneration in free cooling season 
+    reg_on_heat_season: bool = 1      # regeneration in heating season
 
     hp_cooling: bool = 0                # Sommer: zwischen 12 und 15 Uhr im Juli und August 
                                         # wird die WP zum Kühlen des Speichers genutzt, Wärme zur Umgebung    
@@ -192,13 +203,13 @@ class Config:
     def Qdot_reg_max_kW(self) ->float: # spezifischer Wärmeverlust
         return self.A_abs_m2 * self.q_reg_max_W_m2 / 1000
     
-    @property 
-    def reg_on_cool_season(self) -> bool:
-        return self.reg_on 
+    # @property 
+    # def reg_on_cool_season(self) -> bool:
+    #     return self.reg_on
     
-    @property 
-    def reg_on_heat_season(self) -> bool:
-        return self.reg_on 
+    # @property 
+    # def reg_on_heat_season(self) -> bool:
+    #     return self.reg_on
     
 
 
@@ -293,11 +304,60 @@ def usage(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 
 
 # --------------------------------------------------
+# SOLARE LASTEN ÜBER DIE FENSTER
+# --------------------------------------------------
+FASSADEN = {"N": 0.0, "O": 90.0, "S": 180.0, "W": 270.0}     # Azimut der Fassadennormalen, ° (0 = Nord, 90 = Ost)
+
+
+def sun_vector(index: pd.DatetimeIndex, cfg: Config):
+    """Einheitsvektor zur Sonne (Ost, Nord, oben) je Stunde. Zeitstempel = Momentanwert in Zone weather_utc_offset_h."""
+    doy = index.dayofyear.to_numpy()
+    hour = index.hour.to_numpy()
+    B = 2.0 * np.pi * (doy - 1) / 365.0
+    decl = (0.006918 - 0.399912 * np.cos(B) + 0.070257 * np.sin(B) - 0.006758 * np.cos(2 * B)
+            + 0.000907 * np.sin(2 * B) - 0.002697 * np.cos(3 * B) + 0.00148 * np.sin(3 * B))   # Spencer
+    eot_min = 229.18 * (0.000075 + 0.001868 * np.cos(B) - 0.032077 * np.sin(B)
+                        - 0.014615 * np.cos(2 * B) - 0.04089 * np.sin(2 * B))                    # Zeitgleichung
+    solar_time = hour + (4.0 * (cfg.longitude_deg - 15.0 * cfg.weather_utc_offset_h) + eot_min) / 60.0
+    omega = np.radians(15.0 * (solar_time - 12.0))                                               # Stundenwinkel
+    phi = np.radians(cfg.latitude_deg)
+    east = -np.cos(decl) * np.sin(omega)
+    north = np.sin(decl) * np.cos(phi) - np.cos(decl) * np.sin(phi) * np.cos(omega)
+    up = np.sin(phi) * np.sin(decl) + np.cos(phi) * np.cos(decl) * np.cos(omega)
+    return east, north, up
+
+
+def solar_load(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """Solare Wärmelast durch die Fenster aller vier Fassaden (Qdot_sol_kW) aus DNI, DHI, GHI.
+    Strahlung auf die senkrechte Fassade: G = DNI cos(theta) + DHI (1+cos 90°)/2 + GHI rho (1-cos 90°)/2  (isotroper Himmel)
+    Nutzwärme: Q = g F_c A_Fenster G, F_c = F_c_shaded bei G > shading_G_w_m2, sonst 1."""
+    if not (cfg.solar_gains and {"DNI", "DHI", "GHI"} <= set(df.columns)):
+        df["Qdot_sol_kW"] = 0.0
+        return df
+    dni, dhi, ghi = (df[c].fillna(0.0).to_numpy(dtype=float) for c in ("DNI", "DHI", "GHI"))
+    east, north, up = sun_vector(df.index, cfg)
+    above = up > 0.0
+    a_window = cfg.building_width_m * cfg.nb_floors * cfg.h_floor * cfg.window_frac       # je Fassade, m2
+    q_total = np.zeros(len(df))
+    for name, az in FASSADEN.items():
+        g = np.radians(az)
+        cos_theta = np.clip(east * np.sin(g) + north * np.cos(g), 0.0, None) * above
+        G = dni * cos_theta + 0.5 * dhi + 0.5 * cfg.albedo * ghi                          # W/m2 auf die Fassade
+        f_c = np.where(G > cfg.shading_G_w_m2, cfg.F_c_shaded, 1.0)
+        q = cfg.g_glass * f_c * a_window * G / 1000.0                                      # kW
+        df[f"G_{name}_W_m2"] = G
+        q_total += q
+    df["Qdot_sol_kW"] = q_total
+    return df
+
+# --------------------------------------------------
 # DYNAMISCHES GEBÄUDEMODELL
 # --------------------------------------------------
 def dyn_building(df:pd.DataFrame, cfg: Config) -> pd.DataFrame:
     
     Qdot_internal = df["Qdot_kW_innerGains"].values*1000
+    Qdot_solar = df["Qdot_sol_kW"].values*1000 if "Qdot_sol_kW" in df.columns else np.zeros(len(df))
+    
     t_out = df["t_out"].values
     t_set_heat = cfg.t_room_heat
     t_set_cool = cfg.t_room_cool
@@ -322,6 +382,7 @@ def dyn_building(df:pd.DataFrame, cfg: Config) -> pd.DataFrame:
         Qdot_balance = (
             Qdot_trans
             + Qdot_internal[t-1]
+            + Qdot_solar[t-1]
         )
 
         dT = (Qdot_balance * dt) / cfg.C
@@ -642,6 +703,7 @@ def run_simulation(cfg: Config) -> pd.DataFrame:
     df = (load_weather(cfg)
           .pipe(occupancy, cfg)
           .pipe(usage,cfg)
+          .pipe(solar_load, cfg)
           .pipe(dyn_building,cfg)
           .pipe(supply_temp, cfg)
           )

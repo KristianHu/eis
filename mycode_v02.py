@@ -99,9 +99,9 @@ class Config:
     dT_reg_min: float = 2.0               # Mindest-ΔT Luft/Sole, K
     t_pass_max: float = 14.0              # passive Kühlung bis zu dieser Speichertemperatur, °C
                                           # (zugleich SOC = 100 %)
-    reg_on: bool = 1                    # regeneration aktiv
-    # reg_on_cool_season: bool = 1      # regeneration in free cooling season 
-    # reg_on_heat_season: bool = 1      # regeneration in heating season
+    # reg_on: bool = 1                    # regeneration aktiv
+    reg_on_cool_season: bool = 1      # regeneration in free cooling season 
+    reg_on_heat_season: bool = 1      # regeneration in heating season
 
     hp_cooling: bool = 0                # Sommer: zwischen 12 und 15 Uhr im Juli und August 
                                         # wird die WP zum Kühlen des Speichers genutzt, Wärme zur Umgebung    
@@ -163,13 +163,13 @@ class Config:
     def Qdot_reg_max_kW(self) ->float: # spezifischer Wärmeverlust
         return self.A_abs_m2 * self.q_reg_max_W_m2 / 1000
     
-    @property 
-    def reg_on_cool_season(self) -> bool:
-        return self.reg_on 
+    # @property 
+    # def reg_on_cool_season(self) -> bool:
+    #     return self.reg_on
     
-    @property 
-    def reg_on_heat_season(self) -> bool:
-        return self.reg_on 
+    # @property 
+    # def reg_on_heat_season(self) -> bool:
+    #     return self.reg_on
     
 
 
