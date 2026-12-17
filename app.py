@@ -109,7 +109,7 @@ def update_master():
 with st.sidebar:
     st.header("Parameter")
     city = st.radio("Wetterdaten", list(m2.CITIES), index=0)
-    volume_m3 = st.slider("Volumen Eisspeicher, m³", min_value=500, max_value=3000, value=1000, step=500)
+    volume_m3 = st.slider("Volumen Eisspeicher, m³", min_value=500, max_value=3000, value=1500, step=500)
     reg_on = st.checkbox("Regeneration aktiv", value = True, key='master',on_change=update_from_master)
     with st.expander("Weitere Parameter (Anlage)"):
         hp_cooling = st.checkbox("WP nutzt Stromüberschuss zum Kühlen", value = False)
